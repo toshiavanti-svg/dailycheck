@@ -82,3 +82,55 @@ test('exportJSON has items and checks', () => {
   assert.equal(o.items.length, 1);
   assert.ok(o.checks);
 });
+
+import { featuredIndex, ratingStats, DEFAULT_REMINDERS } from '../store.js';
+
+test('featuredIndex rotates daily, wraps, handles offset and n=0', () => {
+  const a = featuredIndex('2026-12-12', 4, 0);
+  assert.equal(featuredIndex('2026-12-13', 4, 0), (a + 1) % 4);
+  assert.equal(featuredIndex('2026-12-12', 4, 1), (a + 1) % 4);
+  assert.equal(featuredIndex('2026-12-12', 4, -1), (a + 3) % 4);
+  assert.equal(featuredIndex('2026-12-12', 0, 0), 0);
+});
+
+test('reminders: defaults, add, update, remove; blank title rejected', () => {
+  const s = createStore(fakeStorage());
+  assert.equal(s.getReminders().length, DEFAULT_REMINDERS.length);
+  const r = s.addReminder('  新しい意識 ', ' メモ ');
+  assert.equal(r.title, '新しい意識'); assert.equal(r.note, 'メモ');
+  assert.equal(s.addReminder('  ', 'x'), null);
+  assert.equal(s.updateReminder(r.id, { title: '変更', note: '' }), true);
+  assert.equal(s.getReminders().find((x) => x.id === r.id).title, '変更');
+  assert.equal(s.updateReminder(r.id, { title: ' ', note: '' }), false);
+  assert.equal(s.removeReminder(r.id), true);
+  assert.equal(s.getReminders().some((x) => x.id === r.id), false);
+});
+
+test('removing all reminders stays empty (defaults only when never saved)', () => {
+  const s = createStore(fakeStorage());
+  for (const r of s.getReminders()) s.removeReminder(r.id);
+  assert.deepEqual(s.getReminders(), []);
+});
+
+test('ratings: set, same value again clears, invalid rejected', () => {
+  const s = createStore(fakeStorage());
+  assert.equal(s.setRating('2026-12-12', 'r1', 'great'), 'great');
+  assert.equal(s.getRatings()['2026-12-12'].r1, 'great');
+  assert.equal(s.setRating('2026-12-12', 'r1', 'ok'), 'ok');
+  assert.equal(s.setRating('2026-12-12', 'r1', 'ok'), null);
+  assert.equal(s.getRatings()['2026-12-12'], undefined);
+  assert.equal(s.setRating('2026-12-12', 'r1', 'bogus'), null);
+});
+
+test('ratingStats counts per reminder in range, ignores unknown ids', () => {
+  const rem = [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }];
+  const ratings = { '2026-12-11': { a: 'great', b: 'low' }, '2026-12-12': { a: 'ok', zzz: 'great' }, '2026-11-01': { a: 'great' } };
+  const r = ratingStats(rem, ratings, ['2026-12-11', '2026-12-12']);
+  assert.deepEqual(r.find((x) => x.id === 'a'), { id: 'a', title: 'A', great: 1, ok: 1, low: 0 });
+  assert.deepEqual(r.find((x) => x.id === 'b'), { id: 'b', title: 'B', great: 0, ok: 0, low: 1 });
+});
+
+test('exportJSON includes reminders and ratings', () => {
+  const o = JSON.parse(createStore(fakeStorage()).exportJSON());
+  assert.ok(Array.isArray(o.reminders)); assert.ok(o.ratings);
+});

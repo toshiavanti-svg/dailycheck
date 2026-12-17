@@ -1,7 +1,7 @@
-import { createStore, itemsOn, dayRate, rangeStats, lastDates, addDays, todayString, formatDateJa } from './store.js';
+import { createStore, itemsOn, dayRate, rangeStats, lastDates, addDays, todayString, formatDateJa, featuredIndex, ratingStats } from './store.js';
 
 const store = createStore(localStorage);
-const state = { tab: 'today', date: todayString(), range: 7 };
+const state = { tab: 'today', date: todayString(), range: 7, remOffset: 0 };
 const $app = document.getElementById('app');
 const $warn = document.getElementById('warn');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,8 +18,22 @@ function renderToday() {
   const set = new Set(checks[state.date] || []);
   const r = dayRate(items, checks, state.date);
   const isToday = state.date === today;
+  const rems = store.getReminders();
+  const rem = rems.length ? rems[featuredIndex(state.date, rems.length, state.remOffset)] : null;
+  const rating = rem ? ((store.getRatings()[state.date] || {})[rem.id] || null) : null;
+  const remCard = rem ? `
+    <div class="remind">
+      <div class="rtop"><span>🌱 今日の意識</span>${rems.length > 1 ? '<button class="rnext" id="rnext">次へ ▶</button>' : ''}</div>
+      <div class="rtitle">${esc(rem.title)}</div>
+      ${rem.note ? `<div class="rnote">${esc(rem.note)}</div>` : ''}
+      <div class="rask">今日、意識できた？</div>
+      <div class="rrate">
+        ${[['great', '◎', 'できた'], ['ok', '○', 'まあまあ'], ['low', '△', 'これから']].map(([v, m, l]) => `<button class="rb ${v} ${rating === v ? 'on' : ''}" data-rate="${v}" aria-pressed="${rating === v}"><b>${m}</b><span>${l}</span></button>`).join('')}
+      </div>
+    </div>` : '';
   $app.innerHTML = `
     <h1>毎日チェック</h1>
+    ${remCard}
     <div class="nav">
       <button class="btn" id="prev" aria-label="前の日">◀</button>
       <div class="d">${esc(formatDateJa(state.date))}${isToday ? '　今日' : ''}</div>
@@ -38,6 +52,15 @@ function renderToday() {
     ${!isToday ? '<p><button class="btn" id="goToday" style="width:100%">今日に戻る</button></p>' : ''}`;
   document.getElementById('prev').onclick = () => { state.date = addDays(state.date, -1); render(); };
   document.getElementById('next').onclick = () => { state.date = addDays(state.date, 1); render(); };
+  const rn = document.getElementById('rnext'); if (rn) rn.onclick = () => { state.remOffset++; renderToday(); };
+  $app.querySelectorAll('[data-rate]').forEach((b) => {
+    b.onclick = () => {
+      const want = rating === b.dataset.rate ? null : b.dataset.rate;
+      const got = store.setRating(state.date, rem.id, b.dataset.rate);
+      $warn.hidden = got === want;
+      renderToday();
+    };
+  });
   const g = document.getElementById('goToday'); if (g) g.onclick = () => { state.date = today; render(); };
   $app.querySelectorAll('.check').forEach((b) => {
     b.onclick = () => {
@@ -78,7 +101,13 @@ function renderStats() {
       ${r.perItem.length ? r.perItem.map((p) => `
         <div class="item"><div class="t"><span><span class="dot" style="background:${colorOf(items, p.id)}"></span>${esc(p.name)}</span><span>${pctText(p.pct)}　<span class="dateline">${p.done}/${p.total}</span></span></div>
         <div class="bar"><i style="width:${p.pct || 0}%;background:${colorOf(items, p.id)}"></i></div></div>`).join('') : '<div class="empty">まだ記録がありません</div>'}
-    </div>`;
+    </div>
+    ${(() => {
+      const rs = ratingStats(store.getReminders(), store.getRatings(), dates);
+      return rs.length ? `<div class="card"><h2>意識の記録（${state.range}日間）</h2>${rs.map((x) => `
+        <div class="item"><div class="t"><span>${esc(x.title)}</span></div>
+        <div class="tally"><span class="great">◎ ${x.great}</span><span class="ok">○ ${x.ok}</span><span class="low">△ ${x.low}</span></div></div>`).join('')}</div>` : '';
+    })()}`;
   $app.querySelectorAll('[data-range]').forEach((b) => { b.onclick = () => { state.range = Number(b.dataset.range); render(); }; });
 }
 
@@ -96,6 +125,23 @@ function renderItems() {
       <h2>登録中の項目</h2>
       ${items.length ? items.map((i) => `
         <div class="edit" data-id="${i.id}"><span class="dot big-dot" style="background:${colorOf(store.getItems(), i.id)}"></span><input type="text" value="${esc(i.name)}" maxlength="40" data-rename><button class="btn del" data-del>削除</button></div>`).join('') : '<div class="empty">まだありません</div>'}
+    </div>
+    <div class="card">
+      <h2>意識すること</h2>
+      <div class="dateline">「今日」タブに、毎日ちがうものを1つ表示します。自分の言葉で書き換えられます。</div>
+      <div style="margin-top:10px">
+      ${store.getReminders().map((r) => `
+        <div class="rem-edit" data-rid="${r.id}">
+          <input type="text" value="${esc(r.title)}" maxlength="40" data-rt placeholder="見出し">
+          <input type="text" value="${esc(r.note)}" maxlength="60" data-rn placeholder="補足の一言（任意）">
+          <button class="btn del" data-rdel>削除</button>
+        </div>`).join('') || '<div class="empty">まだありません</div>'}
+      </div>
+      <div class="rem-edit new">
+        <input type="text" id="newRT" maxlength="40" placeholder="見出し（例：セルフトーク）">
+        <input type="text" id="newRN" maxlength="60" placeholder="補足の一言（任意）">
+        <button class="btn primary" id="addRem">意識することを追加</button>
+      </div>
     </div>
     <div class="card">
       <h2>バックアップ</h2>
@@ -125,6 +171,27 @@ function renderItems() {
       if (b.dataset.sure) { $warn.hidden = store.archiveItem(row.dataset.id, today); renderItems(); return; }
       b.dataset.sure = '1'; b.textContent = 'もう一度押す';
       setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.textContent = '削除'; } }, 3000);
+    };
+  });
+  document.getElementById('addRem').onclick = () => {
+    const t = document.getElementById('newRT').value;
+    if (!t.trim()) return;
+    const r = store.addReminder(t, document.getElementById('newRN').value);
+    $warn.hidden = !!r;
+    renderItems();
+  };
+  $app.querySelectorAll('[data-rid]').forEach((row) => {
+    const save = () => {
+      const t = row.querySelector('[data-rt]').value;
+      if (!t.trim()) { renderItems(); return; }
+      $warn.hidden = store.updateReminder(row.dataset.rid, { title: t, note: row.querySelector('[data-rn]').value });
+    };
+    row.querySelectorAll('input').forEach((el) => el.addEventListener('change', save));
+    const d = row.querySelector('[data-rdel]');
+    d.onclick = () => {
+      if (d.dataset.sure) { $warn.hidden = store.removeReminder(row.dataset.rid); renderItems(); return; }
+      d.dataset.sure = '1'; d.textContent = 'もう一度押す';
+      setTimeout(() => { if (d.isConnected) { delete d.dataset.sure; d.textContent = '削除'; } }, 3000);
     };
   });
   document.getElementById('export').onclick = () => {
