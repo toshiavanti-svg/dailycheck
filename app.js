@@ -6,6 +6,9 @@ const $app = document.getElementById('app');
 const $warn = document.getElementById('warn');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pctText = (p) => (p === null ? '—' : p + '%');
+const PALETTE = ['#e4572e', '#2a9d8f', '#4361ee', '#f2a541', '#9b5de5', '#e56b9b', '#5aa469', '#00a6c0'];
+const colorOf = (all, id) => PALETTE[Math.max(0, all.findIndex((i) => i.id === id)) % PALETTE.length];
+const bucket = (p) => (p === null ? '#cfc9bd' : p < 40 ? '#e4572e' : p < 80 ? '#f2a541' : '#2a9d8f');
 
 function renderToday() {
   const today = todayString();
@@ -22,12 +25,13 @@ function renderToday() {
       <div class="d">${esc(formatDateJa(state.date))}${isToday ? '　今日' : ''}</div>
       <button class="btn" id="next" aria-label="次の日" ${isToday ? 'disabled' : ''}>▶</button>
     </div>
-    <div class="card">
-      <div class="row"><div class="big" id="pct">${pctText(r.pct)}</div><div class="dateline" id="cnt">${r.done} / ${r.total} 達成</div></div>
-      <div class="bar ${r.pct === 100 ? 'ok' : ''}" id="bar"><i style="width:${r.pct || 0}%"></i></div>
+    <div class="hero ${r.pct === 100 ? 'full' : ''}">
+      <div class="row"><div class="big" id="pct">${pctText(r.pct)}</div><div id="cnt">${r.done} / ${r.total} 達成</div></div>
+      <div class="bar" id="bar"><i style="width:${r.pct || 0}%"></i></div>
+      ${r.pct === 100 ? '<div class="cheer">全部達成！おつかれさま 🎉</div>' : ''}
     </div>
     ${apply.length ? apply.map((i) => `
-      <button class="check ${set.has(i.id) ? 'on' : ''}" data-id="${i.id}" aria-pressed="${set.has(i.id)}">
+      <button class="check ${set.has(i.id) ? 'on' : ''}" style="--c:${colorOf(items, i.id)}" data-id="${i.id}" aria-pressed="${set.has(i.id)}">
         <span class="box">${set.has(i.id) ? '✓' : ''}</span><span class="name">${esc(i.name)}</span>
       </button>`).join('')
       : '<div class="empty">この日の項目がありません。<br>「項目」タブで追加できます。</div>'}
@@ -63,17 +67,17 @@ function renderStats() {
     <div class="card">
       <div class="dateline">この${state.range}日間の達成率</div>
       <div class="row"><div class="big">${pctText(r.overall.pct)}</div><div class="dateline">${r.overall.done} / ${r.overall.total}</div></div>
-      <div class="bar"><i style="width:${r.overall.pct || 0}%"></i></div>
+      <div class="bar"><i style="width:${r.overall.pct || 0}%;background:${bucket(r.overall.pct)}"></i></div>
     </div>
     <div class="card">
       <h2>直近7日の日別</h2>
-      <div class="days">${days.map((x) => `<div class="col ${x.pct === null ? 'none' : ''}"><b>${x.pct === null ? '' : x.pct}</b><i style="height:${x.pct === null ? 2 : Math.max(x.pct, 2)}%"></i>${wd(x.d)}</div>`).join('')}</div>
+      <div class="days">${days.map((x) => `<div class="col ${x.pct === null ? 'none' : ''}"><b>${x.pct === null ? '' : x.pct}</b><i style="height:${x.pct === null ? 2 : Math.max(x.pct, 2)}%;background:${bucket(x.pct)}"></i>${wd(x.d)}</div>`).join('')}</div>
     </div>
     <div class="card">
       <h2>項目ごと（${state.range}日間）</h2>
       ${r.perItem.length ? r.perItem.map((p) => `
-        <div class="item"><div class="t"><span>${esc(p.name)}</span><span>${pctText(p.pct)}　<span class="dateline">${p.done}/${p.total}</span></span></div>
-        <div class="bar"><i style="width:${p.pct || 0}%"></i></div></div>`).join('') : '<div class="empty">まだ記録がありません</div>'}
+        <div class="item"><div class="t"><span><span class="dot" style="background:${colorOf(items, p.id)}"></span>${esc(p.name)}</span><span>${pctText(p.pct)}　<span class="dateline">${p.done}/${p.total}</span></span></div>
+        <div class="bar"><i style="width:${p.pct || 0}%;background:${colorOf(items, p.id)}"></i></div></div>`).join('') : '<div class="empty">まだ記録がありません</div>'}
     </div>`;
   $app.querySelectorAll('[data-range]').forEach((b) => { b.onclick = () => { state.range = Number(b.dataset.range); render(); }; });
 }
@@ -91,7 +95,7 @@ function renderItems() {
     <div class="card">
       <h2>登録中の項目</h2>
       ${items.length ? items.map((i) => `
-        <div class="edit" data-id="${i.id}"><input type="text" value="${esc(i.name)}" maxlength="40" data-rename><button class="btn del" data-del>削除</button></div>`).join('') : '<div class="empty">まだありません</div>'}
+        <div class="edit" data-id="${i.id}"><span class="dot big-dot" style="background:${colorOf(store.getItems(), i.id)}"></span><input type="text" value="${esc(i.name)}" maxlength="40" data-rename><button class="btn del" data-del>削除</button></div>`).join('') : '<div class="empty">まだありません</div>'}
     </div>
     <div class="card">
       <h2>バックアップ</h2>

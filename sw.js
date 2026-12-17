@@ -1,4 +1,4 @@
-const CACHE = 'dailycheck-v1';
+const CACHE = 'dailycheck-v2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
